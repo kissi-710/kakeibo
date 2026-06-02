@@ -1,0 +1,14 @@
+services:
+  kakeibo:
+    build: .
+    container_name: kakeibo
+    restart: unless-stopped        # ラズパイ再起動後も自動で立ち上がる
+    ports:
+      - "3000:3000"
+    volumes:
+      # データベースと出力CSVをコンテナ外に永続化
+      - ./data/database.sqlite:/app/data/database.sqlite
+      - ./output:/app/output
+    environment:
+      - NODE_ENV=production
+      - TZ=Asia/Tokyo              # ログ・日付をJSTに

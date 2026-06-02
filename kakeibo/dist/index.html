@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>家計簿 &amp; 在庫管理</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+
+    <!-- ヘッダー -->
+    <header class="header">
+      <div class="header-inner">
+        <div class="logo">
+          <span class="logo-mark">¥</span>
+          <span class="logo-text">家計簿 <em>&amp;</em> 在庫管理</span>
+        </div>
+        <div class="header-actions">
+          <button class="btn-header" @click="exportCSV" :disabled="loading" title="CSVを出力してダウンロード画面を開く">
+            <span class="btn-header-icon">↓</span>
+            <span class="btn-header-label">CSV出力</span>
+          </button>
+          <button class="btn-header btn-header--ghost" @click="openCsvModal" title="過去のCSVをダウンロード">
+            <span class="btn-header-icon">☰</span>
+            <span class="btn-header-label">ファイル</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- メッセージ -->
+    <transition name="fade">
+      <div v-if="message" :class="['toast', messageType]">{{ message }}</div>
+    </transition>
+
+    <!-- モード切り替え -->
+    <div class="mode-tabs">
+      <button :class="['tab', { active: mode === 'normal' }]" @click="mode = 'normal'">
+        通常入力
+      </button>
+      <button :class="['tab', { active: mode === 'consume' }]" @click="mode = 'consume'">
+        在庫消費
+      </button>
+    </div>
+
+    <main class="main">
+
+      <!-- ════════════════ 通常入力 ════════════════ -->
+      <section v-if="mode === 'normal'" class="card">
+        <h2 class="card-title">収支の記録</h2>
+
+        <div class="form-grid">
+          <!-- 日付 -->
+          <div class="field">
+            <label>日付</label>
+            <input type="date" v-model="ledger.date" />
+          </div>
+
+          <!-- 区分 -->
+          <div class="field">
+            <label>区分</label>
+            <div class="seg-ctrl">
+              <button :class="{ active: ledger.kubun === '支出' }" @click="ledger.kubun = '支出'">支出</button>
+              <button :class="{ active: ledger.kubun === '収入' }" @click="ledger.kubun = '収入'">収入</button>
+            </div>
+          </div>
+
+          <!-- 大分類 -->
+          <div class="field">
+            <label>大分類</label>
+            <select v-model="ledger.category_major">
+              <option value="">― 選択 ―</option>
+              <option v-for="c in categoryMajorOptions" :key="c">{{ c }}</option>
+            </select>
+          </div>
+
+          <!-- 小分類 -->
+          <div class="field">
+            <label>小分類</label>
+            <select v-model="ledger.category_minor" :disabled="!ledger.category_major">
+              <option value="">― 選択 ―</option>
+              <option v-for="m in minorCategories" :key="m">{{ m }}</option>
+            </select>
+          </div>
+
+          <!-- 支払い方法（収入時は「受取方法」として使う） -->
+          <div class="field">
+            <label>{{ ledger.kubun === '収入' ? '受取方法' : '支払い方法' }}</label>
+            <select v-model="ledger.payment">
+              <option>現金</option>
+              <option>majica</option>
+              <option>口座振替</option>
+              <option>銀行振込</option>
+              <option>クレカ</option>
+              <option>電子マネー</option>
+              <option>その他</option>
+            </select>
+          </div>
+
+          <!-- 金額 -->
+          <div class="field">
+            <label>金額 (円)</label>
+            <input type="number" v-model.number="ledger.amount" placeholder="0" min="1" inputmode="numeric" />
+          </div>
+
+          <!-- メモ -->
+          <div class="field full">
+            <label>メモ</label>
+            <input type="text" v-model="ledger.memo" placeholder="任意メモ" />
+          </div>
+        </div>
+
+        <!-- 在庫追加トグル（支出のときのみ表示） -->
+        <div class="toggle-row" v-if="ledger.kubun === '支出'">
+          <label class="toggle-label">
+            <span class="toggle-wrap">
+              <input type="checkbox" v-model="addInventory" />
+              <span class="toggle-track"></span>
+            </span>
+            在庫を同時追加する
+          </label>
+        </div>
+
+        <!-- 在庫追加フィールド -->
+        <transition name="slide">
+          <div v-if="addInventory && ledger.kubun === '支出'" class="card sub-card">
+            <h3 class="sub-title">在庫追加</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label>在庫品名</label>
+                <div class="select-row">
+                  <select v-model.number="inventoryAdd.item_id">
+                    <option value="">― 選択 ―</option>
+                    <option v-for="item in inventoryItems" :key="item.id" :value="item.id">
+                      {{ item.name }} (残: {{ item.current_qty }}{{ item.unit }})
+                    </option>
+                  </select>
+                  <button class="btn-icon" @click="showAddItemModal = true" title="新規品目を追加">＋</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>追加数量 <span class="unit-hint">{{ unitLabel(inventoryAdd.item_id) }}</span></label>
+                <input type="number" v-model.number="inventoryAdd.quantity" placeholder="0" min="1" inputmode="numeric" />
+              </div>
+              <div class="field full">
+                <label>メモ</label>
+                <input type="text" v-model="inventoryAdd.memo" placeholder="任意メモ" />
+              </div>
+            </div>
+          </div>
+        </transition>
+
+        <button class="btn-primary" @click="submitLedger" :disabled="loading">
+          {{ loading ? '保存中...' : '保存する' }}
+        </button>
+      </section>
+
+      <!-- ════════════════ 在庫消費 ════════════════ -->
+      <section v-if="mode === 'consume'" class="card">
+        <h2 class="card-title">在庫消費の記録</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label>日付</label>
+            <input type="date" v-model="consume.date" />
+          </div>
+          <div class="field">
+            <label>在庫品名</label>
+            <div class="select-row">
+              <select v-model.number="consume.item_id">
+                <option value="">― 選択 ―</option>
+                <option v-for="item in inventoryItems" :key="item.id" :value="item.id">
+                  {{ item.name }} (残: {{ item.current_qty }}{{ item.unit }})
+                </option>
+              </select>
+              <button class="btn-icon" @click="showAddItemModal = true" title="新規品目を追加">＋</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>消費数量 <span class="unit-hint">{{ unitLabel(consume.item_id) }}</span></label>
+            <input type="number" v-model.number="consume.quantity" placeholder="0" min="1" inputmode="numeric" />
+          </div>
+          <div class="field full">
+            <label>メモ</label>
+            <input type="text" v-model="consume.memo" placeholder="任意メモ" />
+          </div>
+        </div>
+        <button class="btn-primary" @click="submitConsume" :disabled="loading">
+          {{ loading ? '記録中...' : '消費を記録' }}
+        </button>
+      </section>
+
+      <!-- ════════════════ 在庫一覧 ════════════════ -->
+      <section class="card">
+        <h2 class="card-title">現在の在庫</h2>
+        <div v-if="inventoryItems.length === 0" class="empty">在庫品目がありません</div>
+        <table v-else class="table">
+          <thead>
+            <tr>
+              <th>品名</th>
+              <th>残数</th>
+              <th>単位</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in inventoryItems" :key="item.id"
+                :class="{ 'low-stock': item.current_qty <= 2 && ['個','本','袋','枚','箱','回分'].includes(item.unit) }">
+              <td>{{ item.name }}</td>
+              <td class="qty">{{ item.current_qty }}</td>
+              <td>{{ item.unit }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+    </main>
+
+    <!-- ════════════════ 新規品目モーダル ════════════════ -->
+    <transition name="fade">
+      <div v-if="showAddItemModal" class="modal-backdrop" @click.self="showAddItemModal = false">
+        <div class="modal">
+          <h3 class="modal-title">新規在庫品目を追加</h3>
+          <div class="field">
+            <label>品名</label>
+            <input type="text" v-model="newItem.name" placeholder="例：洗濯用洗剤" />
+          </div>
+          <div class="field">
+            <label>単位</label>
+            <select v-model="newItem.unit">
+              <option>個</option>
+              <option>g</option>
+              <option>kg</option>
+              <option>ml</option>
+              <option>L</option>
+              <option>回分</option>
+              <option>本</option>
+              <option>枚</option>
+              <option>袋</option>
+              <option>箱</option>
+            </select>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-secondary" @click="showAddItemModal = false">キャンセル</button>
+            <button class="btn-primary btn-primary--inline" @click="addNewItem">追加</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- ════════════════ CSVダウンロードモーダル ════════════════ -->
+    <transition name="fade">
+      <div v-if="showCsvModal" class="modal-backdrop" @click.self="showCsvModal = false">
+        <div class="modal modal--wide">
+          <h3 class="modal-title">CSVファイルのダウンロード</h3>
+          <p class="modal-desc">出力済みのCSVファイルを選んでダウンロードできます。</p>
+
+          <div v-if="csvFiles.length === 0" class="empty">
+            CSVファイルがありません。<br>「CSV出力」ボタンで生成してください。
+          </div>
+          <ul v-else class="csv-list">
+            <li v-for="f in csvFiles" :key="f.filename" class="csv-item">
+              <div class="csv-info">
+                <span class="csv-name">{{ f.filename }}</span>
+                <span class="csv-meta">{{ f.mtime }} &nbsp;·&nbsp; {{ formatFileSize(f.size) }}</span>
+              </div>
+              <a :href="'/api/csv-files/' + encodeURIComponent(f.filename)"
+                 download
+                 class="btn-download">
+                ↓ DL
+              </a>
+            </li>
+          </ul>
+
+          <div class="modal-actions">
+            <button class="btn-secondary" @click="showCsvModal = false">閉じる</button>
+            <button class="btn-primary btn-primary--inline" @click="exportCSV" :disabled="loading">
+              {{ loading ? '出力中...' : '今すぐ出力 &amp; 更新' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+  </div><!-- /#app -->
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

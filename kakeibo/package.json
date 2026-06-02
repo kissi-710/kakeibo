@@ -1,0 +1,19 @@
+{
+  "name": "kakeibo",
+  "version": "1.0.0",
+  "description": "家計簿＆在庫管理システム",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "build": "npx tsc",
+    "init-db": "node scripts/init-db.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "iconv-lite": "^0.6.3",
+    "better-sqlite3": "^11.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  }
+}
